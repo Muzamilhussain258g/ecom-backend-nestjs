@@ -6,13 +6,15 @@ import {
 import { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 import { AdminFaqQueryDto, CreateFaqDto, UpdateFaqDto } from './dto/faq.dto';
-import { FaqCacheService } from './faq-cache.service';
+import { RedisCacheService } from '@/common/cache/redis-cache.service';
+
+const FAQ_TTL_SECONDS = 300;
 
 @Injectable()
 export class FaqService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly cache: FaqCacheService,
+    private readonly cache: RedisCacheService,
   ) {}
 
   private list(where: Prisma.FaqWhereInput) {
@@ -23,7 +25,7 @@ export class FaqService {
   }
 
   findWebsite() {
-    return this.cache.remember(null, () =>
+    return this.cache.remember(this.cacheKey(null), FAQ_TTL_SECONDS, () =>
       this.list({ productId: null, isActive: true }),
     );
   }
@@ -34,7 +36,7 @@ export class FaqService {
       select: { id: true },
     });
     if (!product) throw new NotFoundException('Product not found');
-    return this.cache.remember(product.id, () =>
+    return this.cache.remember(this.cacheKey(product.id), FAQ_TTL_SECONDS, () =>
       this.list({ productId: product.id, isActive: true }),
     );
   }
@@ -75,7 +77,7 @@ export class FaqService {
           isActive: dto.isActive,
         },
       });
-      await this.cache.invalidate(faq.productId);
+      await this.cache.invalidate(this.cacheKey(faq.productId), FAQ_TTL_SECONDS);
       return faq;
     } catch (error) {
       if (
@@ -99,7 +101,7 @@ export class FaqService {
           isActive: dto.isActive,
         },
       });
-      await this.cache.invalidate(faq.productId);
+      await this.cache.invalidate(this.cacheKey(faq.productId), FAQ_TTL_SECONDS);
       return faq;
     } catch (error) {
       this.rethrowMissing(error);
@@ -109,11 +111,15 @@ export class FaqService {
   async remove(id: number) {
     try {
       const faq = await this.prisma.faq.delete({ where: { id } });
-      await this.cache.invalidate(faq.productId);
+      await this.cache.invalidate(this.cacheKey(faq.productId), FAQ_TTL_SECONDS);
       return faq;
     } catch (error) {
       this.rethrowMissing(error);
     }
+  }
+
+  private cacheKey(productId: number | null) {
+    return `ecom:faqs:v1:${productId === null ? 'website' : `product:${productId}`}`;
   }
 
   private rethrowMissing(error: unknown): never {

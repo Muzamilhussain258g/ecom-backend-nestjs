@@ -13,7 +13,7 @@ import { RolesGuard } from '@/common/guards/roles.guard';
 import { TransformInterceptor } from '@/common/interceptors/transform.interceptor';
 import { AdminFaqController, FaqController } from './faq.controller';
 import { FaqService } from './faq.service';
-import { FaqCacheService } from './faq-cache.service';
+import { RedisCacheService } from '@/common/cache/redis-cache.service';
 
 describe('FAQ HTTP API', () => {
   let app: INestApplication;
@@ -42,10 +42,11 @@ describe('FAQ HTTP API', () => {
       providers: [
         FaqService,
         {
-          provide: FaqCacheService,
+          provide: RedisCacheService,
           useValue: {
             remember: (
-              _productId: number | null,
+              _key: string,
+              _ttlSeconds: number,
               load: () => Promise<unknown>,
             ) => load(),
             invalidate: () => Promise.resolve(),
