@@ -3,7 +3,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { RedisCacheService } from '@/common/cache/redis-cache.service';
 import { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 import { AuthenticatedUser } from '@/common/interfaces/authenticated-user.interface';
@@ -174,6 +176,7 @@ export class ProductService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mediaService: MediaService,
+    @Optional() private readonly cache?: RedisCacheService,
   ) {}
 
   async create(dto: CreateProductDto, user?: AuthenticatedUser) {
@@ -232,7 +235,7 @@ export class ProductService {
     );
 
     try {
-      return await this.prisma.$transaction(async (transaction) => {
+      const created = await this.prisma.$transaction(async (transaction) => {
         const product = await transaction.product.create({
           data: {
             name: dto.name,
@@ -326,6 +329,8 @@ export class ProductService {
           createdAt: product.createdAt,
         };
       });
+      await this.cache?.invalidateCatalog('products');
+      return created;
     } catch (error) {
       if (newlyUploadedPublicIds.length > 0) {
         await this.mediaService
@@ -337,6 +342,30 @@ export class ProductService {
   }
 
   async findAll(
+    dto: GetAllProductsDto,
+    userId?: number,
+  ): Promise<ProductListResult> {
+    const load = () => this.loadList(dto);
+    const { page, limit, search, category, minPrice, maxPrice, inStock, sortBy, sortOrder } = dto;
+    const filters = [page, limit, category, minPrice, maxPrice, inStock, sortBy, sortOrder];
+    const result =
+      this.cache && page === 1 && !search
+        ? await this.cache.rememberCatalog(
+            'products',
+            `list:${JSON.stringify(filters)}`,
+            30,
+            load,
+          )
+        : await load();
+
+    if (userId === undefined) return result;
+    return {
+      ...result,
+      products: await this.addWishlistState(result.products, userId),
+    };
+  }
+
+  private async loadList(
     {
       search,
       category,
@@ -348,7 +377,6 @@ export class ProductService {
       page,
       limit,
     }: GetAllProductsDto,
-    userId?: number,
   ): Promise<ProductListResult> {
     const skip = (page - 1) * limit;
     const where: Prisma.ProductWhereInput = {
@@ -401,14 +429,9 @@ export class ProductService {
       this.prisma.product.count({ where }),
     ]);
 
-    const productsWithWishlist =
-      userId === undefined
-        ? products
-        : await this.addWishlistState(products, userId);
-
     const totalPages = Math.ceil(total / limit);
     return {
-      products: productsWithWishlist,
+      products,
       meta: {
         pagination: {
           page,
@@ -422,7 +445,26 @@ export class ProductService {
     };
   }
 
-  async findOne(slug: string, userId?: number) {
+  async findOne(
+    slug: string,
+    userId?: number,
+  ): Promise<
+    Awaited<ReturnType<ProductService['loadDetail']>> & { isWishlisted?: boolean }
+  > {
+    const load = () => this.loadDetail(slug);
+    const detail = this.cache
+      ? await this.cache.rememberCatalog('products', `detail:${slug}`, 60, load)
+      : await load();
+    if (userId === undefined) return detail;
+
+    const wishlistEntry = await this.prisma.wishList.findFirst({
+      where: { userId, productId: detail.id },
+      select: { id: true },
+    });
+    return { ...detail, isWishlisted: Boolean(wishlistEntry) };
+  }
+
+  private async loadDetail(slug: string) {
     const [product, reviewStats] = await this.prisma.$transaction(
       [
         this.prisma.product.findFirst({
@@ -444,18 +486,9 @@ export class ProductService {
     if (!product)
       throw new NotFoundException(`Product with slug ${slug} not found`);
 
-    const wishlistEntry =
-      userId === undefined
-        ? undefined
-        : await this.prisma.wishList.findFirst({
-            where: { userId, productId: product.id },
-            select: { id: true },
-          });
-
     const { reviews, variantTypes, variants, ...details } = product;
     return {
       ...details,
-      ...(userId !== undefined && { isWishlisted: Boolean(wishlistEntry) }),
       variantOptions: (variantTypes ?? []).map(
         ({ variantType, productVariantValues }) => ({
           ...variantType,
@@ -524,7 +557,7 @@ export class ProductService {
     }
 
     try {
-      return await this.prisma.product.update({
+      const product = await this.prisma.product.update({
         where: { id },
         data: {
           name: dto.name,
@@ -544,6 +577,8 @@ export class ProductService {
         },
         include: productInclude,
       });
+      await this.cache?.invalidateCatalog('products');
+      return product;
     } catch (error) {
       this.handleWriteError(error, id);
     }
@@ -563,7 +598,7 @@ export class ProductService {
     const desiredCombinations = this.buildCombinations(selections);
 
     try {
-      return await this.prisma.$transaction(async (transaction) => {
+      const updated = await this.prisma.$transaction(async (transaction) => {
         const existingVariants = await transaction.variant.findMany({
           where: { productId: id },
           select: { id: true, combinationKey: true },
@@ -630,6 +665,8 @@ export class ProductService {
           include: productWriteInclude,
         });
       });
+      await this.cache?.invalidateCatalog('products');
+      return updated;
     } catch (error) {
       this.handleWriteError(error, id);
     }
@@ -660,7 +697,7 @@ export class ProductService {
     }
 
     try {
-      return await this.prisma.variant.update({
+      const updated = await this.prisma.variant.update({
         where: { id: variantId },
         data: dto,
         include: {
@@ -669,6 +706,8 @@ export class ProductService {
           },
         },
       });
+      await this.cache?.invalidateCatalog('products');
+      return updated;
     } catch (error) {
       this.handleWriteError(error, productId);
     }

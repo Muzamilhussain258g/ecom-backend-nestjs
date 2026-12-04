@@ -3,7 +3,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { RedisCacheService } from '@/common/cache/redis-cache.service';
 import { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 import { CategoryPaginationDto } from './dto/category-pagination.dto';
@@ -50,9 +52,23 @@ export class CategoryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mediaService: MediaService,
+    @Optional() private readonly cache?: RedisCacheService,
   ) { }
 
-  async findAll({
+  findAll(dto: CategoryPaginationDto): Promise<CategoryListResult> {
+    const { parentId, depth, page, limit } = dto;
+    const load = () => this.loadList(dto);
+    return this.cache
+      ? this.cache.rememberCatalog(
+          'categories',
+          JSON.stringify([parentId ?? null, depth, page, limit]),
+          300,
+          load,
+        )
+      : load();
+  }
+
+  private async loadList({
     parentId,
     depth,
     page,
@@ -147,6 +163,7 @@ export class CategoryService {
         select: categorySummarySelect,
       });
 
+      await this.cache?.invalidateCatalog('categories');
       return this.toSummary(category);
     } catch (error) {
       this.handleWriteError(error);
@@ -182,6 +199,7 @@ export class CategoryService {
         select: categorySummarySelect,
       });
 
+      await this.cache?.invalidateCatalog('categories', 'products');
       return this.toSummary(category);
     } catch (error) {
       this.handleWriteError(error, id);
@@ -222,6 +240,7 @@ export class CategoryService {
         select: categorySummarySelect,
       });
 
+      await this.cache?.invalidateCatalog('categories');
       return this.toSummary(deletedCategory);
     } catch (error) {
       this.handleWriteError(error, id);

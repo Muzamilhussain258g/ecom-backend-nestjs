@@ -13,6 +13,7 @@ import { RolesGuard } from '@/common/guards/roles.guard';
 import { TransformInterceptor } from '@/common/interceptors/transform.interceptor';
 import { AdminFaqController, FaqController } from './faq.controller';
 import { FaqService } from './faq.service';
+import { FaqCacheService } from './faq-cache.service';
 
 describe('FAQ HTTP API', () => {
   let app: INestApplication;
@@ -40,6 +41,16 @@ describe('FAQ HTTP API', () => {
       controllers: [FaqController, AdminFaqController],
       providers: [
         FaqService,
+        {
+          provide: FaqCacheService,
+          useValue: {
+            remember: (
+              _productId: number | null,
+              load: () => Promise<unknown>,
+            ) => load(),
+            invalidate: () => Promise.resolve(),
+          },
+        },
         JwtStrategy,
         RolesGuard,
         { provide: PrismaService, useValue: prisma },

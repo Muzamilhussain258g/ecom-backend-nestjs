@@ -3,7 +3,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { RedisCacheService } from '@/common/cache/redis-cache.service';
 import { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 import { AdminReviewQueryDto } from './dto/admin-review-query.dto';
@@ -61,7 +63,10 @@ const adminReviewSelect = {
 
 @Injectable()
 export class ReviewService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: RedisCacheService,
+  ) {}
 
   async getAllReviewsAdmin(query: AdminReviewQueryDto) {
     const page = query.page ?? 1;
@@ -153,6 +158,7 @@ export class ReviewService {
       select: reviewSelect,
     });
 
+    await this.cache?.invalidateCatalog('products');
     return {
       ...review,
       stars: Number(review.stars),
@@ -241,6 +247,7 @@ export class ReviewService {
       select: reviewSelect,
     });
 
+    await this.cache?.invalidateCatalog('products');
     return {
       ...updated,
       stars: Number(updated.stars),
@@ -269,6 +276,7 @@ export class ReviewService {
       where: { id: reviewId },
     });
 
+    await this.cache?.invalidateCatalog('products');
     return { id: reviewId };
   }
 }

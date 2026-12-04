@@ -6,10 +6,14 @@ import {
 import { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 import { AdminFaqQueryDto, CreateFaqDto, UpdateFaqDto } from './dto/faq.dto';
+import { FaqCacheService } from './faq-cache.service';
 
 @Injectable()
 export class FaqService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: FaqCacheService,
+  ) {}
 
   private list(where: Prisma.FaqWhereInput) {
     return this.prisma.faq.findMany({
@@ -19,7 +23,9 @@ export class FaqService {
   }
 
   findWebsite() {
-    return this.list({ productId: null, isActive: true });
+    return this.cache.remember(null, () =>
+      this.list({ productId: null, isActive: true }),
+    );
   }
 
   async findProduct(slug: string) {
@@ -28,7 +34,9 @@ export class FaqService {
       select: { id: true },
     });
     if (!product) throw new NotFoundException('Product not found');
-    return this.list({ productId: product.id, isActive: true });
+    return this.cache.remember(product.id, () =>
+      this.list({ productId: product.id, isActive: true }),
+    );
   }
 
   findAdmin(query: AdminFaqQueryDto) {
@@ -58,7 +66,7 @@ export class FaqService {
       if (!product) throw new NotFoundException('Product not found');
     }
     try {
-      return await this.prisma.faq.create({
+      const faq = await this.prisma.faq.create({
         data: {
           question: dto.question,
           answer: dto.answer,
@@ -67,6 +75,8 @@ export class FaqService {
           isActive: dto.isActive,
         },
       });
+      await this.cache.invalidate(faq.productId);
+      return faq;
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -80,7 +90,7 @@ export class FaqService {
 
   async update(id: number, dto: UpdateFaqDto) {
     try {
-      return await this.prisma.faq.update({
+      const faq = await this.prisma.faq.update({
         where: { id },
         data: {
           question: dto.question,
@@ -89,6 +99,8 @@ export class FaqService {
           isActive: dto.isActive,
         },
       });
+      await this.cache.invalidate(faq.productId);
+      return faq;
     } catch (error) {
       this.rethrowMissing(error);
     }
@@ -96,7 +108,9 @@ export class FaqService {
 
   async remove(id: number) {
     try {
-      return await this.prisma.faq.delete({ where: { id } });
+      const faq = await this.prisma.faq.delete({ where: { id } });
+      await this.cache.invalidate(faq.productId);
+      return faq;
     } catch (error) {
       this.rethrowMissing(error);
     }

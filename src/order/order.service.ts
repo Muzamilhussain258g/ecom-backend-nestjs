@@ -4,7 +4,9 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { RedisCacheService } from '@/common/cache/redis-cache.service';
 import {
   OrderStatus,
   PaymentGateway,
@@ -48,6 +50,7 @@ export class OrderService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mailService: MailService,
+    @Optional() private readonly cache?: RedisCacheService,
   ) {}
 
   async createOrder(
@@ -218,6 +221,7 @@ export class OrderService {
       return createdOrder;
     });
 
+    await this.cache?.invalidateCatalog('products');
     const response = this.formatOrderResponse(order);
 
     if (user?.email) {
@@ -377,6 +381,7 @@ export class OrderService {
       });
     });
 
+    await this.cache?.invalidateCatalog('products');
     return this.formatOrderResponse(updatedOrder);
   }
 
@@ -440,12 +445,10 @@ export class OrderService {
       );
     }
 
+    const restocksProducts =
+      dto.status === OrderStatus.cancelled || dto.status === OrderStatus.returned;
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
-      // If moving to cancelled or returned, restock products
-      if (
-        dto.status === OrderStatus.cancelled ||
-        dto.status === OrderStatus.returned
-      ) {
+      if (restocksProducts) {
         for (const item of order.items) {
           await tx.variant.update({
             where: { id: item.variantId },
@@ -480,6 +483,9 @@ export class OrderService {
       });
     });
 
+    if (restocksProducts) {
+      await this.cache?.invalidateCatalog('products');
+    }
     return this.formatOrderResponse(updatedOrder);
   }
 

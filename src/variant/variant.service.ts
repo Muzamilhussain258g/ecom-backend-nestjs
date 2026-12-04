@@ -3,7 +3,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { RedisCacheService } from '@/common/cache/redis-cache.service';
 import { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 import { CreateVariantTypeDto } from './dto/create-variant-type.dto';
@@ -19,7 +21,10 @@ const variantTypeInclude = {
 
 @Injectable()
 export class VariantService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: RedisCacheService,
+  ) {}
 
   findAllTypes() {
     return this.prisma.variantType.findMany({
@@ -53,9 +58,11 @@ export class VariantService {
     await this.ensureTypeExists(variantTypeId);
 
     try {
-      return await this.prisma.variantValue.deleteMany({
+      const deleted = await this.prisma.variantValue.deleteMany({
         where: { variantTypeId },
       });
+      await this.cache?.invalidateCatalog('products');
+      return deleted;
     } catch (error) {
       this.handleWriteError(error, 'One or more variant values are in use');
     }
@@ -82,7 +89,7 @@ export class VariantService {
     await this.ensureTypeExists(id);
 
     try {
-      return await this.prisma.variantType.update({
+      const updated = await this.prisma.variantType.update({
         where: { id },
         data: {
           name: dto.name,
@@ -91,6 +98,8 @@ export class VariantService {
         },
         include: variantTypeInclude,
       });
+      await this.cache?.invalidateCatalog('products');
+      return updated;
     } catch (error) {
       this.handleWriteError(error, 'A variant type with this name exists');
     }
@@ -100,13 +109,15 @@ export class VariantService {
     await this.ensureTypeExists(id);
 
     try {
-      return await this.prisma.$transaction(async (transaction) => {
+      const deleted = await this.prisma.$transaction(async (transaction) => {
         await transaction.variantValue.deleteMany({
           where: { variantTypeId: id },
         });
 
         return transaction.variantType.delete({ where: { id } });
       });
+      await this.cache?.invalidateCatalog('products');
+      return deleted;
     } catch (error) {
       this.handleWriteError(error, 'Variant type is currently in use');
     }
@@ -147,7 +158,7 @@ export class VariantService {
     await this.ensureValueExists(id);
 
     try {
-      return await this.prisma.variantValue.update({
+      const updated = await this.prisma.variantValue.update({
         where: { id },
         data: {
           value: dto.value,
@@ -157,6 +168,8 @@ export class VariantService {
         },
         include: { variantType: true },
       });
+      await this.cache?.invalidateCatalog('products');
+      return updated;
     } catch (error) {
       this.handleWriteError(
         error,
@@ -169,7 +182,9 @@ export class VariantService {
     await this.ensureValueExists(id);
 
     try {
-      return await this.prisma.variantValue.delete({ where: { id } });
+      const deleted = await this.prisma.variantValue.delete({ where: { id } });
+      await this.cache?.invalidateCatalog('products');
+      return deleted;
     } catch (error) {
       this.handleWriteError(error, 'Variant value is currently in use');
     }

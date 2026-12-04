@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { FaqModule } from './faq/faq.module';
+import { RedisCacheModule } from './common/cache/redis-cache.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
@@ -27,6 +28,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 @Module({
   imports: [
     FaqModule,
+    RedisCacheModule,
     ConfigModule.forRoot({
       isGlobal: true,
     }),
