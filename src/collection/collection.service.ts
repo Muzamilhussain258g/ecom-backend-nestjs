@@ -7,7 +7,11 @@ import {
 import { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 import { MediaService } from '@/media/media.service';
-import { CreateCollectionDto } from './dto/create-collection.dto';
+import {
+  CollectionCoverImageDto,
+  CreateCollectionDto,
+} from './dto/create-collection.dto';
+import { UpdateCollectionDto } from './dto/update-collection.dto';
 
 const collectionInclude = {
   media: { include: { media: true } },
@@ -48,9 +52,7 @@ export class CollectionService {
     await this.ensureProductsExist(
       dto.products.map(({ productId }) => productId),
     );
-    const cover = dto.coverImage
-      ? this.mediaService.toMediaCreateInput(dto.coverImage)
-      : undefined;
+    const cover = await this.resolveCoverImage(dto.coverImage);
 
     try {
       // Nested writes make collection, media and both join tables atomic.
@@ -61,15 +63,7 @@ export class CollectionService {
           description: dto.description,
           isActive: dto.isActive,
           products: { create: dto.products },
-          media:
-            cover === undefined
-              ? undefined
-              : {
-                  create: {
-                    altText: dto.coverImage?.altText,
-                    media: { create: cover },
-                  },
-                },
+          media: cover ? { create: cover } : undefined,
         },
         include: collectionInclude,
       });
@@ -84,7 +78,94 @@ export class CollectionService {
     }
   }
 
-  private validateProductPositions(dto: CreateCollectionDto): void {
+  async update(id: number, dto: UpdateCollectionDto) {
+    const { name, description, isActive, products, coverImage } = dto;
+    if (products !== undefined) {
+      this.validateProductPositions({ products });
+      await this.ensureProductsExist(
+        products.map(({ productId }) => productId),
+      );
+    }
+    const cover = await this.resolveCoverImage(coverImage);
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const collection = await tx.collection.update({
+          where: { id },
+          data: {
+            name,
+            description,
+            isActive,
+            updatedAt: new Date(),
+            media: cover
+              ? { upsert: { create: cover, update: cover } }
+              : undefined,
+          },
+          include: collectionInclude,
+        });
+
+        if (products === undefined) return collection;
+
+        await tx.collectionProduct.deleteMany({ where: { collectionId: id } });
+        return tx.collection.update({
+          where: { id },
+          data: { products: { create: products } },
+          include: collectionInclude,
+        });
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException(`Collection with ID ${id} not found`);
+        }
+        if (error.code === 'P2002') {
+          throw new ConflictException(
+            'Collection update conflicts with existing data',
+          );
+        }
+      }
+      throw error;
+    }
+  }
+
+  async remove(id: number) {
+    try {
+      return await this.prisma.collection.delete({ where: { id } });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        throw new NotFoundException(`Collection with ID ${id} not found`);
+      }
+      throw error;
+    }
+  }
+
+  private async resolveCoverImage(image?: CollectionCoverImageDto) {
+    if (!image) return undefined;
+
+    const { providerPublicId, altText } = image;
+    const verified = await this.mediaService.verifyMediaBatch([
+      providerPublicId,
+    ]);
+    const cover = verified.get(providerPublicId);
+    if (!cover) throw new BadRequestException('Invalid collection cover image');
+
+    return {
+      altText: altText ?? null,
+      media: {
+        connectOrCreate: {
+          where: { providerPublicId },
+          create: cover,
+        },
+      },
+    };
+  }
+
+  private validateProductPositions(
+    dto: Pick<CreateCollectionDto, 'products'>,
+  ): void {
     const positions = dto.products.map(({ position }) => position);
     if (new Set(positions).size !== positions.length) {
       throw new BadRequestException(

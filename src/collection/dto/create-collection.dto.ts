@@ -12,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { UploadedMediaDto } from '@/media/dto/uploaded-media.dto';
+import { IntersectionType, OmitType, PartialType, PickType } from '@nestjs/swagger';
 
 export class CollectionProductDto {
   @Type(() => Number)
@@ -25,7 +26,10 @@ export class CollectionProductDto {
   position!: number;
 }
 
-export class CollectionCoverImageDto extends UploadedMediaDto {
+export class CollectionCoverImageDto extends IntersectionType(
+  PickType(UploadedMediaDto, ['providerPublicId'] as const),
+  PartialType(OmitType(UploadedMediaDto, ['providerPublicId'] as const)),
+) {
   @IsOptional()
   @IsString()
   @MaxLength(250)
