@@ -6,7 +6,9 @@ import {
   IsString,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
+import { ImageReferenceDto } from '@/media/dto/media-reference.dto';
 
 export class UpdateCategoryDto {
   @IsOptional()
@@ -23,4 +25,9 @@ export class UpdateCategoryDto {
   @IsInt()
   @Min(1)
   parentId?: number | null;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ImageReferenceDto)
+  image?: ImageReferenceDto;
 }

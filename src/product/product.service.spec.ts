@@ -67,7 +67,6 @@ describe('ProductService', () => {
   let mediaService: {
     verifyMediaBatch: jest.Mock;
     deleteResources: jest.Mock;
-    toMediaCreateInput: jest.Mock;
   };
 
   beforeEach(() => {
@@ -153,11 +152,6 @@ describe('ProductService', () => {
         return Promise.resolve(map);
       }),
       deleteResources: jest.fn().mockResolvedValue(undefined),
-      toMediaCreateInput: jest.fn(() => ({
-        providerPublicId: 'products/seller_10/test-image',
-        url: 'https://res.cloudinary.com/demo/image/upload/test-image.webp',
-        format: 'webp',
-      })),
     };
 
     service = new ProductService(

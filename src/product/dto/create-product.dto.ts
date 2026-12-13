@@ -14,15 +14,9 @@ import {
   ValidateNested,
   IsOptional,
 } from 'class-validator';
-export class CreateProductMediaDto {
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(500)
-  providerPublicId!: string;
+import { ImageReferenceDto } from '@/media/dto/media-reference.dto';
 
+export class CreateProductMediaDto extends ImageReferenceDto {
   @IsBoolean()
   isPrimary!: boolean;
 
@@ -32,34 +26,10 @@ export class CreateProductMediaDto {
   position!: number;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(250)
-  altText?: string;
-
-  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   variantValueId?: number;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  providerAssetId?: string;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  version?: number;
-
-  @IsOptional()
-  @IsString()
-  signature?: string;
-
-  @IsOptional()
-  @IsString()
-  format?: string;
 }
 
 export class ProductCategoryAssignmentDto {

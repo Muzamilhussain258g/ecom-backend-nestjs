@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
+import { MediaService } from '@/media/media.service';
 import { CategoryService } from './category.service';
 
 describe('CategoryService', () => {
@@ -15,6 +16,7 @@ describe('CategoryService', () => {
   };
 
   let service: CategoryService;
+  const resolveImageReference = jest.fn();
   let prisma: {
     $transaction: jest.Mock;
     category: {
@@ -41,7 +43,10 @@ describe('CategoryService', () => {
         update: jest.fn(),
       },
     };
-    service = new CategoryService(prisma as unknown as PrismaService);
+    resolveImageReference.mockReset();
+    service = new CategoryService(prisma as unknown as PrismaService, {
+      resolveImageReference,
+    } as unknown as MediaService);
   });
 
   describe('findAll', () => {
@@ -214,6 +219,22 @@ describe('CategoryService', () => {
   });
 
   describe('update', () => {
+    it('replaces an image from its public ID without rewriting other fields', async () => {
+      const image = { providerPublicId: 'new-cover' };
+      const resolved = { media: { connect: { providerPublicId: 'new-cover' } } };
+      resolveImageReference.mockResolvedValue(resolved);
+      prisma.category.findUnique.mockResolvedValue(category);
+      prisma.category.findFirst.mockResolvedValue(null);
+      prisma.category.update.mockResolvedValue(category);
+
+      await service.update(1, { image });
+
+      expect(resolveImageReference).toHaveBeenCalledWith(image);
+      expect(prisma.category.update.mock.calls[0][0].data).toEqual({
+        media: { upsert: { create: resolved, update: resolved } },
+      });
+    });
+
     it('rejects an empty update without querying the database', async () => {
       await expect(service.update(1, {})).rejects.toBeInstanceOf(
         BadRequestException,

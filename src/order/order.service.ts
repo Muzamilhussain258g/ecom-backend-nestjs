@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { RedisCacheService } from '@/common/cache/redis-cache.service';
+import type { Prisma } from 'generated/prisma/client';
 import {
   OrderStatus,
   PaymentGateway,
@@ -392,9 +393,17 @@ export class OrderService {
     const limit = query.limit ?? 10;
     const skip = (page - 1) * limit;
 
-    const where = {
-      ...(query.status ? { status: query.status } : {}),
-      ...(query.userId ? { userId: query.userId } : {}),
+    const customerName = query.customerName?.trim();
+    const where: Prisma.OrderWhereInput = {
+      status: query.status,
+      user: customerName
+        ? {
+            name: {
+              contains: customerName.replace(/[\\%_]/g, '\\$&'),
+              mode: 'insensitive',
+            },
+          }
+        : undefined,
     };
 
     const [total, orders] = await Promise.all([

@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { OrderStatus } from 'generated/prisma/enums';
 
 export class AdminOrderQueryDto {
@@ -24,10 +24,11 @@ export class AdminOrderQueryDto {
   @IsEnum(OrderStatus)
   status?: OrderStatus;
 
-  @ApiPropertyOptional({ description: 'Filter by customer user ID' })
+  @ApiPropertyOptional({
+    description: 'Search by customer account name',
+    example: 'Ali',
+  })
   @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  userId?: number;
+  @IsString()
+  customerName?: string;
 }

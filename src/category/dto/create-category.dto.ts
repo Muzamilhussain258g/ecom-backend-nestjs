@@ -8,14 +8,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { UploadedMediaDto } from '@/media/dto/uploaded-media.dto';
-
-export class CreateCategoryImageDto extends UploadedMediaDto {
-  @IsOptional()
-  @IsString()
-  @MaxLength(250)
-  altText?: string;
-}
+import { ImageReferenceDto } from '@/media/dto/media-reference.dto';
 
 export class CreateCategoryDto {
   @Transform(({ value }: { value: unknown }) =>
@@ -34,6 +27,6 @@ export class CreateCategoryDto {
 
   @IsOptional()
   @ValidateNested()
-  @Type(() => CreateCategoryImageDto)
-  image?: CreateCategoryImageDto;
+  @Type(() => ImageReferenceDto)
+  image?: ImageReferenceDto;
 }

@@ -7,11 +7,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary } from 'cloudinary';
-import { Prisma } from 'generated/prisma/client';
 import { UserRole } from 'generated/prisma/enums';
 import { AuthenticatedUser } from '@/common/interfaces/authenticated-user.interface';
 import { MediaPurpose } from './dto/create-upload-signature.dto';
-import { UploadedMediaDto } from './dto/uploaded-media.dto';
+import { ImageReferenceDto } from './dto/media-reference.dto';
 import { PrismaService } from 'prisma/prisma.service';
 
 export interface VerifiedMediaResource {
@@ -224,40 +223,22 @@ export class MediaService {
    * Verifies that the payload came from Cloudinary, then converts it into the
    * only Media fields entity services are allowed to persist.
    */
-  toMediaCreateInput(
-    upload: UploadedMediaDto,
-  ): Prisma.MediaCreateWithoutProductsInput {
-    const apiSecret = this.configService.getOrThrow<string>(
-      'CLOUDINARY_API_SECRET',
-    );
-    const expectedSignature = cloudinary.utils.api_sign_request(
-      { public_id: upload.providerPublicId, version: upload.version },
-      apiSecret,
-    );
+  async resolveImageReference(image?: ImageReferenceDto) {
+    if (!image) return undefined;
 
-    if (expectedSignature !== upload.signature) {
-      throw new BadRequestException('Invalid Cloudinary upload signature');
-    }
-
-    const cloudName = this.configService.getOrThrow<string>(
-      'CLOUDINARY_CLOUD_NAME',
-    );
-    const url = cloudinary.url(upload.providerPublicId, {
-      cloud_name: cloudName,
-      format: upload.format,
-      resource_type: 'image',
-      secure: true,
-      version: upload.version,
-    });
+    const { providerPublicId, altText } = image;
+    const verified = await this.verifyMediaBatch([providerPublicId]);
+    const resource = verified.get(providerPublicId);
+    if (!resource) throw new BadRequestException('Invalid image public ID');
 
     return {
-      providerAssetId: upload.providerAssetId,
-      providerPublicId: upload.providerPublicId,
-      url,
-      format: upload.format,
-      bytes: upload.bytes,
-      width: upload.width,
-      height: upload.height,
+      altText: altText ?? null,
+      media: {
+        connectOrCreate: {
+          where: { providerPublicId },
+          create: resource,
+        },
+      },
     };
   }
 

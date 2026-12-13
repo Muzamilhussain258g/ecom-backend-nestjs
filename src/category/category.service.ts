@@ -144,21 +144,14 @@ export class CategoryService {
 
     try {
       const image = dto.image
-        ? this.mediaService.toMediaCreateInput(dto.image)
+        ? await this.mediaService.resolveImageReference(dto.image)
         : undefined;
       const category = await this.prisma.category.create({
         data: {
           categoryName: dto.categoryName,
           slug,
           parentId,
-          ...(image !== undefined && {
-            media: {
-              create: {
-                altText: dto.image?.altText,
-                media: { create: image },
-              },
-            },
-          }),
+          media: image ? { create: image } : undefined,
         },
         select: categorySummarySelect,
       });
@@ -171,9 +164,13 @@ export class CategoryService {
   }
 
   async update(id: number, dto: UpdateCategoryDto) {
-    if (dto.categoryName === undefined && dto.parentId === undefined) {
+    if (
+      dto.categoryName === undefined &&
+      dto.parentId === undefined &&
+      !dto.image
+    ) {
       throw new BadRequestException(
-        'Provide categoryName or parentId to update the category',
+        'Provide categoryName, parentId, or image to update the category',
       );
     }
 
@@ -193,9 +190,19 @@ export class CategoryService {
     await this.ensureUnique(categoryName, slug, parentId, id);
 
     try {
+      const image = dto.image
+        ? await this.mediaService.resolveImageReference(dto.image)
+        : undefined;
       const category = await this.prisma.category.update({
         where: { id },
-        data: { categoryName, slug, parentId },
+        data: {
+          categoryName: dto.categoryName,
+          slug: dto.categoryName === undefined ? undefined : slug,
+          parentId: dto.parentId,
+          media: image
+            ? { upsert: { create: image, update: image } }
+            : undefined,
+        },
         select: categorySummarySelect,
       });
 
@@ -260,12 +267,20 @@ export class CategoryService {
   }
 
   private toSummary(category: CategorySummaryRecord) {
+    const image = category.media;
     return {
       id: category.id,
       categoryName: category.categoryName,
       slug: category.slug,
       parentId: category.parentId,
       productCount: category._count?.productCategories ?? 0,
+      image: image
+        ? {
+            providerPublicId: image.media.providerPublicId,
+            url: image.media.url,
+            altText: image.altText,
+          }
+        : null,
     };
   }
 

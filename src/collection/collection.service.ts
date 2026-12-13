@@ -7,10 +7,7 @@ import {
 import { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 import { MediaService } from '@/media/media.service';
-import {
-  CollectionCoverImageDto,
-  CreateCollectionDto,
-} from './dto/create-collection.dto';
+import { CreateCollectionDto } from './dto/create-collection.dto';
 import { UpdateCollectionDto } from './dto/update-collection.dto';
 
 const collectionInclude = {
@@ -52,7 +49,7 @@ export class CollectionService {
     await this.ensureProductsExist(
       dto.products.map(({ productId }) => productId),
     );
-    const cover = await this.resolveCoverImage(dto.coverImage);
+    const cover = await this.mediaService.resolveImageReference(dto.coverImage);
 
     try {
       // Nested writes make collection, media and both join tables atomic.
@@ -86,7 +83,7 @@ export class CollectionService {
         products.map(({ productId }) => productId),
       );
     }
-    const cover = await this.resolveCoverImage(coverImage);
+    const cover = await this.mediaService.resolveImageReference(coverImage);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -140,27 +137,6 @@ export class CollectionService {
       }
       throw error;
     }
-  }
-
-  private async resolveCoverImage(image?: CollectionCoverImageDto) {
-    if (!image) return undefined;
-
-    const { providerPublicId, altText } = image;
-    const verified = await this.mediaService.verifyMediaBatch([
-      providerPublicId,
-    ]);
-    const cover = verified.get(providerPublicId);
-    if (!cover) throw new BadRequestException('Invalid collection cover image');
-
-    return {
-      altText: altText ?? null,
-      media: {
-        connectOrCreate: {
-          where: { providerPublicId },
-          create: cover,
-        },
-      },
-    };
   }
 
   private validateProductPositions(

@@ -11,8 +11,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { UploadedMediaDto } from '@/media/dto/uploaded-media.dto';
-import { IntersectionType, OmitType, PartialType, PickType } from '@nestjs/swagger';
+import { ImageReferenceDto } from '@/media/dto/media-reference.dto';
 
 export class CollectionProductDto {
   @Type(() => Number)
@@ -24,16 +23,6 @@ export class CollectionProductDto {
   @IsInt()
   @Min(0)
   position!: number;
-}
-
-export class CollectionCoverImageDto extends IntersectionType(
-  PickType(UploadedMediaDto, ['providerPublicId'] as const),
-  PartialType(OmitType(UploadedMediaDto, ['providerPublicId'] as const)),
-) {
-  @IsOptional()
-  @IsString()
-  @MaxLength(250)
-  altText?: string;
 }
 
 export class CreateCollectionDto {
@@ -62,6 +51,6 @@ export class CreateCollectionDto {
 
   @IsOptional()
   @ValidateNested()
-  @Type(() => CollectionCoverImageDto)
-  coverImage?: CollectionCoverImageDto;
+  @Type(() => ImageReferenceDto)
+  coverImage?: ImageReferenceDto;
 }
